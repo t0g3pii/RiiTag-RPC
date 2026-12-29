@@ -1,4 +1,7 @@
+from __future__ import annotations
+
 import datetime
+import time
 
 import requests
 
@@ -6,11 +9,13 @@ from .exceptions import RiitagNotFoundError
 
 RIITAG_ENDPOINT = 'https://riitag.t0g3pii.de/{}/json'
 HEADERS = {'User-Agent': 'RiiTag-RPC WatchThread v2'}
+REQUEST_TIMEOUT = 15
 
 
 class RiitagGame:
     def __init__(self, **kwargs):
         self.game_id = kwargs.get('game_id')
+        self.name = kwargs.get('name')
         self.console = kwargs.get('console')
         self.region = kwargs.get('region')
         self.cover_url = kwargs.get('cover_url')
@@ -45,10 +50,13 @@ class RiitagInfo:
 
 
 class RiitagTitleResolver:
+    UNKNOWN_TITLE = 'Unknown'
     WII_TITLES_URL = 'https://www.gametdb.com/wiitdb.txt?LANG=EN'
     WIIU_TITLES_URL = 'https://www.gametdb.com/wiiutdb.txt?LANG=EN'
 
     UPDATE_EVERY = datetime.timedelta(days=1)
+    RETRY_AFTER = datetime.timedelta(minutes=10)
+    TIMEOUT = 5
 
     def __init__(self):
         self.game_ids: dict[(str, str), str] = {}
@@ -71,18 +79,25 @@ class RiitagTitleResolver:
             self.game_ids[('wiiu', game_id)] = name
 
         self._last_update = datetime.datetime.now()
+        if not wii_db or not wiiu_db:
+            # GameTDB is unavailable, don't wait a whole day to try again
+            self._last_update += self.RETRY_AFTER - self.UPDATE_EVERY
 
     def get_game_name(self, console: str, game_id: str):
-        return self.game_ids.get((console.lower(), game_id.upper()), 'Unknown')
+        return self.game_ids.get((console.lower(), game_id.upper()), self.UNKNOWN_TITLE)
 
-    def resolve(self, console: str, game_id: str):
-        self.update_maybe()
+    def resolve(self, game: RiitagGame):
+        name = game.name
+        if not name:
+            # RiiTag doesn't know the name, so ask GameTDB
+            self.update_maybe()
+            name = self.get_game_name(game.console, game.game_id)
 
-        return RiitagTitle(self, console, game_id)
+        return RiitagTitle(name, game.console, game.cover_url)
 
     def _get_data(self, url: str):
         try:
-            r = requests.get(url, headers=HEADERS)
+            r = requests.get(url, headers=HEADERS, timeout=self.TIMEOUT)
             r.raise_for_status()
 
             return self._parse_db(r.text)
@@ -101,37 +116,24 @@ class RiitagTitleResolver:
 
 
 class RiitagTitle:
-    COVER_URL = 'https://art.gametdb.com/{console}/{img_type}/{region}/{game_id}.{file_type}'
     NOTFOUND_URL = 'https://discord.dolphin-emu.org/cover-art/unknown.png'
-    IMG_TYPES = (
-        'coverHQ',
-        'cover',
-        'cover3D',
-        'disc',
-        'discM'
-    )
+    COVER_TIMEOUT = 15
+    COVER_RETRY_AFTER = 600
     CONSOLE_NAMES = {
         'wii': 'Wii',
         'wiiu': 'Wii U',
+        '3ds': 'Nintendo 3DS',
+        'switch': 'Nintendo Switch',
     }
-    REGION = (
-        'EN',
-        'US',
-        'JA'
-    )
-    FILE_TYPES = (
-        'png',
-        'jpg'
-    )
-    def __init__(self, resolver: RiitagTitleResolver, console: str, game_id: str):
-        self._resolver = resolver
 
-        self.game_id = game_id
+    # The presence is updated every few seconds, so remember which covers exist.
+    # URL -> time of the next check (None if the cover exists)
+    _checked_covers: dict[str, float | None] = {}
+
+    def __init__(self, name: str, console: str, cover_url: str | None):
+        self.name = name
         self.console = console
-
-    @property
-    def name(self):
-        return self._resolver.get_game_name(self.console, self.game_id)
+        self.cover_url = cover_url
 
     @property
     def console_name(self):
@@ -139,25 +141,22 @@ class RiitagTitle:
         return self.CONSOLE_NAMES.get(console, console)
 
     def get_cover_url(self):
-        for img_type in self.IMG_TYPES:
-            for region in self.REGION:
-                for file_type in self.FILE_TYPES:
-                    try:
-                        url = self.COVER_URL.format(
-                            console=self.console.lower(),
-                            img_type=img_type,
-                            game_id=self.game_id,
-                            file_type=file_type,
-                            region=region
-                        )
-                        r = requests.head(url)
-                    except requests.RequestException:
-                        continue
+        if not self.cover_url:
+            return self.NOTFOUND_URL
 
-                    if r.status_code == 200:
-                        return url
+        next_check = self._checked_covers.get(self.cover_url, 0)
+        if next_check is not None and time.monotonic() >= next_check:
+            next_check = None if self._cover_exists() else time.monotonic() + self.COVER_RETRY_AFTER
+            self._checked_covers[self.cover_url] = next_check
 
-        return self.NOTFOUND_URL
+        return self.cover_url if next_check is None else self.NOTFOUND_URL
+
+    def _cover_exists(self):
+        try:
+            with requests.get(self.cover_url, headers=HEADERS, timeout=self.COVER_TIMEOUT, stream=True) as r:
+                return r.status_code == 200
+        except requests.RequestException:
+            return False
 
 
 class User:
@@ -175,7 +174,7 @@ class User:
         url = RIITAG_ENDPOINT.format(self.id)
 
         try:
-            r = requests.get(url, headers=HEADERS)
+            r = requests.get(url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
             r.raise_for_status()
         except requests.exceptions.RequestException:
             self.riitag = None

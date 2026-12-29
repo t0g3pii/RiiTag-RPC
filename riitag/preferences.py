@@ -6,7 +6,9 @@ import os
 class Preferences:
     DEFAULTS = {
         'check_interval': 10,
-        'presence_timeout': 30
+        'presence_timeout': 30,
+        'start_in_background': False,
+        'close_to_background': False
     }
 
     def __init__(self, **values):
@@ -50,3 +52,19 @@ class Preferences:
     @presence_timeout.setter
     def presence_timeout(self, value):
         self._values['presence_timeout'] = value
+
+    @property
+    def start_in_background(self):
+        return self.get('start_in_background')
+
+    @start_in_background.setter
+    def start_in_background(self, value):
+        self._values['start_in_background'] = value
+
+    @property
+    def close_to_background(self):
+        return self.get('close_to_background')
+
+    @close_to_background.setter
+    def close_to_background(self, value):
+        self._values['close_to_background'] = value

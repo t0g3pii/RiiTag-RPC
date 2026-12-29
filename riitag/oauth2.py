@@ -9,7 +9,7 @@ from typing import Any
 
 import requests
 
-from .user import User
+from .user import User, REQUEST_TIMEOUT
 
 API_ENDPOINT = 'https://discord.com/api'
 AUTHORIZE_ENDPOINT = 'https://discord.com/api/oauth2/authorize'
@@ -61,7 +61,7 @@ class OAuth2Token:
         headers = {
             'Content-Type': 'application/x-www-form-urlencoded'
         }
-        r = requests.post(TOKEN_ENDPOINT, data=payload, headers=headers)
+        r = requests.post(TOKEN_ENDPOINT, data=payload, headers=headers, timeout=REQUEST_TIMEOUT)
         r.raise_for_status()
 
         token_data = r.json()
@@ -83,7 +83,7 @@ class OAuth2Token:
             'Content-Type': 'application/json',
             'Authorization': f'Bearer {self.access_token}'
         }
-        r = requests.get(f'{API_ENDPOINT}/users/@me', headers=headers)
+        r = requests.get(f'{API_ENDPOINT}/users/@me', headers=headers, timeout=REQUEST_TIMEOUT)
         r.raise_for_status()
 
         return User(**r.json())
@@ -92,6 +92,10 @@ class OAuth2Token:
 class RequestHandler(BaseHTTPRequestHandler):
     # noinspection PyPep8Naming
     def do_GET(self):
+        if self.path == '/login':
+            self.handle_login()
+            return
+
         if not self.path.startswith('/callback'):
             self.handle_404()
             return
@@ -109,6 +113,11 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b'You can now close this window. But only if you want to, '
                          b'I guess, I\'m not forcing you or anything.')
+
+    def handle_login(self):
+        self.send_response(302)
+        self.send_header("Location", self.server.auth_url)
+        self.end_headers()
 
     def handle_404(self):
         self.send_response(404)
@@ -132,7 +141,8 @@ class RequestHandler(BaseHTTPRequestHandler):
 
 
 class OAuth2HTTPServer(ThreadingHTTPServer):
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, auth_url: str, **kwargs):
+        self.auth_url = auth_url
         self.code = None
 
         super().__init__(*args, **kwargs)
@@ -153,6 +163,12 @@ class OAuth2Client:
     def redirect_uri(self):
         port = self.config.get("port")
         return f'http://localhost:{port}/callback'
+
+    @property
+    def login_url(self):
+        """Short local URL which redirects to the Discord login."""
+        port = self.config.get("port")
+        return f'http://localhost:{port}/login'
 
     @property
     def auth_url(self):
@@ -186,7 +202,7 @@ class OAuth2Client:
         headers = {
             'Content-Type': 'application/x-www-form-urlencoded'
         }
-        r = requests.post(TOKEN_ENDPOINT, data=payload, headers=headers)
+        r = requests.post(TOKEN_ENDPOINT, data=payload, headers=headers, timeout=REQUEST_TIMEOUT)
         r.raise_for_status()
 
         return OAuth2Token(self, **r.json())
@@ -195,7 +211,7 @@ class OAuth2Client:
         if self._http_server:  # already initialized
             return
 
-        self._http_server = OAuth2HTTPServer(('localhost', port), RequestHandler)
+        self._http_server = OAuth2HTTPServer(('localhost', port), RequestHandler, auth_url=self.auth_url)
 
         self._server_thread = threading.Thread(target=self._http_server.serve_forever)
         self._server_thread.daemon = True

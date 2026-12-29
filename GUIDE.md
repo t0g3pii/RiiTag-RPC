@@ -78,6 +78,20 @@ To customize your RiiTag:
 
 > ![Success icon](https://upload.wikimedia.org/wikipedia/commons/thumb/1/17/OOjs_UI_icon_information-constructive.svg/20px-OOjs_UI_icon_information-constructive.svg.png) ***Setup complete!** Launch a game to verify RiiTag RPC functionality.*
 
+### Running in the background
+
+Select **Run in background** in the menu to close the window and keep your status up to date. On Windows, RiiTag-RPC then shows up as an icon next to the clock: click it to open the window again, or right-click it for more options. On Linux and macOS there is no icon.
+
+Start RiiTag-RPC again to bring back the window. To stop it, open the window and select **Exit**, or run it with `--quit`.
+
+You can change the following under **Settings**:
+
+| Setting | Description |
+| --- | --- |
+| Start with system | Starts RiiTag-RPC in the background when you log in to your computer. |
+| Start in background | Starts without a window. Start RiiTag-RPC a second time to open it. |
+| Close to background | Keeps RiiTag-RPC running in the background when you close the window. **Exit** still quits it. |
+
 ## UTag
 
 > ![Info icon](https://upload.wikimedia.org/wikipedia/commons/thumb/e/ec/OOjs_UI_icon_information-progressive.svg/20px-OOjs_UI_icon_information-progressive.svg.png) *This requires a [modded Wii U](https://wiiu.hacks.guide/) running the [Aroma environment](https://wiiu.hacks.guide/aroma/getting-started).*
