@@ -325,21 +325,24 @@ class SetupMenu(Menu):
         return kb
 
     def _get_token(self):
-        auth_url = self.app.oauth_client.auth_url
         try:
-            open_url(auth_url)
-            self.waiting_layout.children.append(
-                Window(FormattedTextControl(HTML(
-                    'Looks like that worked. Sweet!\n'
-                    'Please follow the instructions in your browser.'
-                )), align=WindowAlign.CENTER, wrap_lines=True)
-            )
+            opened = open_url(self.app.oauth_client.auth_url)
         except webbrowser.Error:
-            self.waiting_layout.children.append(
-                Window(FormattedTextControl(HTML(
-                    'Yikes, that didn\'t work. Please manually paste this URL into your browser:\n' + auth_url
-                )), align=WindowAlign.CENTER, wrap_lines=False)
-            )
+            opened = False
+
+        if opened:
+            message = 'Please follow the instructions in your browser.\n\n' \
+                      'Nothing happened? Open this link in your browser:\n'
+        else:
+            message = 'Yikes, that didn\'t work.\n\n' \
+                      'Please open this link in your browser:\n'
+
+        # Always show the link, we can't reliably tell if a browser has opened.
+        self.waiting_layout.children.append(
+            Window(FormattedTextControl(HTML(
+                message + '<b>{}</b>'
+            ).format(self.app.oauth_client.login_url)), align=WindowAlign.CENTER, wrap_lines=True)
+        )
 
         self.update()
         code = self.app.oauth_client.wait_for_code()
