@@ -45,6 +45,7 @@ class RiitagInfo:
 
 
 class RiitagTitleResolver:
+    UNKNOWN_TITLE = 'Unknown'
     WII_TITLES_URL = 'https://www.gametdb.com/wiitdb.txt?LANG=EN'
     WIIU_TITLES_URL = 'https://www.gametdb.com/wiiutdb.txt?LANG=EN'
 
@@ -73,7 +74,7 @@ class RiitagTitleResolver:
         self._last_update = datetime.datetime.now()
 
     def get_game_name(self, console: str, game_id: str):
-        return self.game_ids.get((console.lower(), game_id.upper()), 'Unknown')
+        return self.game_ids.get((console.lower(), game_id.upper()), self.UNKNOWN_TITLE)
 
     def resolve(self, console: str, game_id: str):
         self.update_maybe()

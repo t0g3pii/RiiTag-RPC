@@ -1,6 +1,7 @@
 import calendar
 
 import pypresence
+from pypresence.types import StatusDisplayType
 
 from .user import RiitagInfo, RiitagTitleResolver
 
@@ -16,8 +17,16 @@ def format_presence(riitag_info: RiitagInfo):
 
     title = resolver.resolve(last_played.console, last_played.game_id)
 
+    # Show the game instead of "RiiTag" in the member list,
+    # but don't show "Playing Unknown" if we don't know its name.
+    if title.name == resolver.UNKNOWN_TITLE:
+        status_display_type = StatusDisplayType.NAME
+    else:
+        status_display_type = StatusDisplayType.DETAILS
+
     return {
-        'details': f'Playing {title.name}',
+        'status_display_type': status_display_type,
+        'details': title.name,
         'state': f'Playing on {title.console_name}',
         'start': start_timestamp,
 
