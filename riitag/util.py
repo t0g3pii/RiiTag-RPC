@@ -1,9 +1,21 @@
 import os
 import platform
+import subprocess
 import sys
 import webbrowser
 
 CACHE_DIR_NAME = 'riitag-rpc'
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def is_bundled():
+    return getattr(sys, 'frozen', False) and hasattr(sys, '_MEIPASS')
+
+
+# noinspection PyProtectedMember,PyUnresolvedReferences
+def resource_path(relative_path):
+    """Path of a bundled file, no matter where the app was started from."""
+    return os.path.join(sys._MEIPASS if is_bundled() else BASE_DIR, relative_path)
 
 
 def get_cache_dir():
@@ -35,7 +47,7 @@ def open_url(url):
     programs like xdg-open must not inherit that, or they fail to start if
     they need newer versions of these libraries (e.g. OpenSSL on Fedora).
     """
-    if not (platform.system() == 'Linux' and hasattr(sys, '_MEIPASS')):
+    if not (platform.system() == 'Linux' and is_bundled()):
         return webbrowser.open(url)
 
     bundled_path = os.environ.pop('LD_LIBRARY_PATH', None)
@@ -49,3 +61,44 @@ def open_url(url):
         os.environ.pop('LD_LIBRARY_PATH', None)
         if bundled_path is not None:
             os.environ['LD_LIBRARY_PATH'] = bundled_path
+
+
+def get_launch_command(*args):
+    """The command which starts this app, for autostart and new processes."""
+    if is_bundled():
+        return [sys.executable, *args]
+
+    python = sys.executable
+    if sys.platform == 'win32' and '--background' in args:
+        # python.exe would open a console window
+        pythonw = os.path.join(os.path.dirname(python), 'pythonw.exe')
+        if os.path.isfile(pythonw):
+            python = pythonw
+
+    return [python, os.path.join(BASE_DIR, 'start.py'), *args]
+
+
+def spawn(*args):
+    """Starts this app again, independent of the current process."""
+    env = os.environ.copy()
+    if is_bundled():
+        # Unpack again, our files are deleted as soon as we exit
+        env['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
+        original_path = env.pop('LD_LIBRARY_PATH_ORIG', None)
+        env.pop('LD_LIBRARY_PATH', None)
+        if original_path is not None:
+            env['LD_LIBRARY_PATH'] = original_path
+
+    options = {}
+    if sys.platform == 'win32':
+        if '--background' in args:
+            options['creationflags'] = subprocess.DETACHED_PROCESS
+        else:
+            options['creationflags'] = subprocess.CREATE_NEW_CONSOLE
+    else:
+        options['start_new_session'] = True
+
+    subprocess.Popen(
+        get_launch_command(*args), env=env, cwd=os.path.expanduser('~'), close_fds=True,
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **options
+    )

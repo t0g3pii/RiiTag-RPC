@@ -4,6 +4,7 @@ import sys
 
 import pypresence
 import pypresence.utils
+from pypresence import PyPresenceException
 
 from .user import RiitagInfo, RiitagTitleResolver
 
@@ -101,23 +102,53 @@ class RPCHandler:
     def connect(self):
         try:
             self._presence.connect()
-        except (OSError, pypresence.PyPresenceException):
-            self._is_connected = False
-            if self._presence.sock_writer:
-                self._presence.sock_writer.close()
-                self._presence.sock_writer = None
+        except (OSError, PyPresenceException):
+            self._disconnect()
             return False
         else:
             self._is_connected = True
             return True
 
+    def _disconnect(self):
+        self._is_connected = False
+        if self._presence.sock_writer:
+            self._presence.sock_writer.close()
+            self._presence.sock_writer = None
+
     def clear(self):
+        if not self._is_connected:
+            return  # Discord removes the status on its own
+
         try:
             self._presence.clear()
         except pypresence.ResponseTimeout:
             # clear can timeout when using arRPC
             # see: https://github.com/RiiConnect24/RiiTag-RPC/issues/29
             pass
+        except (OSError, PyPresenceException):
+            self._disconnect()
 
     def set_presence(self, **options):
-        self._presence.update(**options)
+        # Discord may have been closed or restarted in the meantime
+        if not self._is_connected and not self.connect():
+            raise pypresence.DiscordNotFound
+
+        try:
+            self._presence.update(**options)
+        except (pypresence.ResponseTimeout, pypresence.ServerError):
+            raise  # still connected
+        except (OSError, PyPresenceException) as error:
+            self._disconnect()
+            raise pypresence.DiscordNotFound from error
+
+    def show_riitag(self, riitag_info: RiitagInfo):
+        """Shows the last played game, or nothing if it was too long ago.
+
+        :return: the title of the game, None if nothing is shown.
+        """
+        if riitag_info.outdated or not riitag_info.last_played:
+            self.clear()
+            return None
+
+        self.set_presence(**format_presence(riitag_info))
+        return resolver.resolve(riitag_info.last_played)

@@ -1,9 +1,14 @@
 import json
-import os
+import logging
 import sys
 import threading
 import traceback
 import uuid
+
+from riitag import launch
+
+# Has to happen first, everything else may need the console window
+IS_BACKGROUND = launch.is_background()
 
 import nest_asyncio
 import sentry_sdk
@@ -17,13 +22,17 @@ from prompt_toolkit.widgets import Button
 from prompt_toolkit.widgets import Frame
 
 import menus
-from riitag import oauth2, user, watcher, presence, preferences
-from riitag.util import get_cache
+from riitag import autostart, background, console, instance, oauth2, user, watcher, presence, preferences
+from riitag.util import get_cache, is_bundled, resource_path, spawn
 
 nest_asyncio.apply()
 
 
 def on_error(exc_type, exc_value, exc_traceback):
+    if IS_BACKGROUND:
+        logging.getLogger('riitag').error('Unexpected error', exc_info=(exc_type, exc_value, exc_traceback))
+        return
+
     app: RiiTagApplication = get_app()
     if not isinstance(app, DummyApplication):
         sys.__excepthook__(exc_type, exc_value, exc_traceback)
@@ -77,18 +86,6 @@ except OSError:
     sys.exit(1)
 
 
-def is_bundled():
-    return getattr(sys, 'frozen', False) and hasattr(sys, '_MEIPASS')
-
-
-# Get resource when frozen with PyInstaller
-# noinspection PyProtectedMember,PyUnresolvedReferences
-def resource_path(relative_path):
-    if is_bundled():
-        return os.path.join(sys._MEIPASS, relative_path)
-    return os.path.join(os.path.abspath("."), relative_path)
-
-
 def get_user_id():
     try:
         with open(get_cache('_uid'), 'r') as f:
@@ -119,10 +116,8 @@ sentry_sdk.init(
     traces_sample_rate=1.0,
     release=f'riitag-rpc@{VERSION}'
 )
-with sentry_sdk.configure_scope() as scope:
-    # noinspection PyDunderSlots,PyUnresolvedReferences
-    scope.user = {'id': get_user_id()}
-    scope.set_tag('bundled', is_bundled())
+sentry_sdk.set_user({'id': get_user_id()})
+sentry_sdk.set_tag('bundled', is_bundled())
 
 
 class RiiTagApplication(Application):
@@ -147,6 +142,7 @@ class RiiTagApplication(Application):
         self.user: user.User | None = None
 
         self.riitag_watcher: watcher.RiitagWatcher | None = None
+        self.continue_in_background = False
 
         self.oauth_client.start_server(CONFIG.get('port', 4000))
 
@@ -232,8 +228,28 @@ class RiiTagApplication(Application):
 
 
 def main():
+    if IS_BACKGROUND:
+        background.BackgroundApp(CONFIG).run()
+        return
+
     application = RiiTagApplication()
-    application.run()
+    server = instance.InstanceServer('window')
+    server.start()
+    autostart.update_path()
+
+    def on_window_close():
+        server.close()
+        if application.user and application.preferences.close_to_background:
+            spawn('--background')
+
+    console.on_close(on_window_close)
+    try:
+        application.run()
+    finally:
+        server.close()
+
+    if application.continue_in_background:
+        spawn('--background')
 
 
 if __name__ == "__main__":

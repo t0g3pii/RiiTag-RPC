@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import abc
 import asyncio
+import html
 import json
 import os
-import sys
 import threading
 import time
 import webbrowser
@@ -19,23 +19,16 @@ from prompt_toolkit.key_binding.bindings.focus import focus_next, focus_previous
 from prompt_toolkit.layout.containers import HSplit, VSplit, Window, WindowAlign
 from prompt_toolkit.layout.controls import FormattedTextControl
 from prompt_toolkit.widgets import Button, Box, Label, Frame
-from sentry_sdk import configure_scope
+from sentry_sdk import set_tag
 
-from riitag import oauth2, user, watcher, presence
-from riitag.util import get_cache, get_cache_dir, open_url
-
-
-# Get resource when frozen with PyInstaller
-def resource_path(relative_path):
-    if hasattr(sys, '_MEIPASS'):
-        return os.path.join(sys._MEIPASS, relative_path)
-    return os.path.join(os.path.abspath("."), relative_path)
+from riitag import autostart, oauth2, user, watcher
+from riitag.util import get_cache, get_cache_dir, open_url, resource_path
 
 
 if TYPE_CHECKING:
     from start import RiiTagApplication
 
-with open(resource_path('banner.txt'), 'r+') as banner:
+with open(resource_path('banner.txt')) as banner:
     BANNER = banner.read()
 
 
@@ -74,6 +67,24 @@ class PreferenceButton(Button):
 
         self.value = new_value
         self.update()
+
+
+class ToggleButton(Button):
+    def __init__(self, value, on_change, texts=('Off', 'On')):
+        self._on_change = on_change
+        self._texts = texts
+        self.value = value
+
+        super().__init__(texts[value], handler=self.toggle)
+
+    def set(self, value):
+        self.value = value
+        self.text = self._texts[value]
+
+    def toggle(self):
+        # on_change returns False if the setting could not be changed
+        if self._on_change(not self.value) is not False:
+            self.set(not self.value)
 
 
 class Menu(metaclass=abc.ABCMeta):
@@ -385,12 +396,12 @@ class MainMenu(Menu):
         self.riitag_info = user.RiitagInfo()  # placeholder
 
         if discord_user := self.app.user:
-            with configure_scope() as scope:
-                scope.set_tag('discord.user', f'{discord_user.username}#{discord_user.discriminator}')
-                scope.set_tag('discord.id', discord_user.id)
+            set_tag('discord.user', f'{discord_user.username}#{discord_user.discriminator}')
+            set_tag('discord.id', discord_user.id)
 
         self.menu_settings_button = Button('Settings', handler=lambda: self._set_state('Settings'))
         self.menu_view_button = Button('View Tag', handler=self.view_riitag)
+        self.menu_background_button = Button('Run in background', width=21, handler=self._run_in_background)
         self.menu_exit_button = Button('Exit', handler=self.quit_app)
         self.menu_logout_button = Button('Logout', handler=self._logout)
 
@@ -406,6 +417,18 @@ class MainMenu(Menu):
             increments=10,
             limits=(30, 60)
         )
+        self.settings_autostart_button = ToggleButton(
+            value=autostart.is_enabled(),
+            on_change=self._set_autostart
+        )
+        self.settings_start_button = ToggleButton(
+            value=self.app.preferences.start_in_background,
+            on_change=lambda value: self._set_preference('start_in_background', value)
+        )
+        self.settings_close_button = ToggleButton(
+            value=self.app.preferences.close_to_background,
+            on_change=lambda value: self._set_preference('close_to_background', value)
+        )
 
         self.right_panel_state = 'Menu'
         self.menu_layout = Frame(
@@ -414,6 +437,7 @@ class MainMenu(Menu):
                     self.menu_settings_button,
                     Label(''),
                     self.menu_view_button,
+                    self.menu_background_button,
                     self.menu_exit_button,
                     self.menu_logout_button,
                 ]),
@@ -431,6 +455,10 @@ class MainMenu(Menu):
                     Label(''),
                     VSplit([Label('Presence Timeout (min.):'), self.settings_pres_timeout_button], width=15),
                     VSplit([Label('Refresh Interval (sec.):'), self.settings_check_interval_button], padding=3),
+                    Label(''),
+                    VSplit([Label('Start with system:'), self.settings_autostart_button], padding=3),
+                    VSplit([Label('Start in background:'), self.settings_start_button], padding=3),
+                    VSplit([Label('Close to background:'), self.settings_close_button], padding=3),
                     Label(''),
                     VSplit([self.settings_back_button, self.settings_reset_button], align=WindowAlign.CENTER)
                 ]),
@@ -579,6 +607,26 @@ class MainMenu(Menu):
         self.settings_pres_timeout_button.update()
         self.settings_check_interval_button.value = self.app.preferences.check_interval
         self.settings_check_interval_button.update()
+        self.settings_start_button.set(self.app.preferences.start_in_background)
+        self.settings_close_button.set(self.app.preferences.close_to_background)
+
+    def _set_preference(self, name, value):
+        setattr(self.app.preferences, name, value)
+        self.app.preferences.save(get_cache('prefs.json'))
+
+    def _set_autostart(self, value):
+        try:
+            if value:
+                autostart.enable()
+            else:
+                autostart.disable()
+        except autostart.AutostartError as error:
+            self.app.show_message('Start with system', html.escape(str(error)))
+            return False
+
+    def _run_in_background(self):
+        self.app.continue_in_background = True
+        self.quit_app()
 
     def _set_state(self, state):
         self.right_panel_state = state
@@ -596,13 +644,10 @@ class MainMenu(Menu):
 
         self.riitag_info = riitag
 
-        if not riitag.outdated:
-            options = presence.format_presence(self.riitag_info)
-            self.app.rpc_handler.set_presence(**options)
-        else:
-            self.app.rpc_handler.clear()
-
-        self.update()
+        try:
+            self.app.rpc_handler.show_riitag(riitag)
+        finally:
+            self.update()  # also shows if Discord was closed
 
     def view_riitag(self):
         client_id = self.app.user.id
@@ -620,7 +665,7 @@ class MainMenu(Menu):
             preferences=self.app.preferences,
             user=self.app.user,
             update_callback=self._update_riitag,
-            message_callback=None
+            message_callback=self.app.show_message
         )
         self.app.riitag_watcher.start()
 

@@ -9,7 +9,7 @@ from typing import Any
 
 import requests
 
-from .user import User
+from .user import User, REQUEST_TIMEOUT
 
 API_ENDPOINT = 'https://discord.com/api'
 AUTHORIZE_ENDPOINT = 'https://discord.com/api/oauth2/authorize'
@@ -61,7 +61,7 @@ class OAuth2Token:
         headers = {
             'Content-Type': 'application/x-www-form-urlencoded'
         }
-        r = requests.post(TOKEN_ENDPOINT, data=payload, headers=headers)
+        r = requests.post(TOKEN_ENDPOINT, data=payload, headers=headers, timeout=REQUEST_TIMEOUT)
         r.raise_for_status()
 
         token_data = r.json()
@@ -83,7 +83,7 @@ class OAuth2Token:
             'Content-Type': 'application/json',
             'Authorization': f'Bearer {self.access_token}'
         }
-        r = requests.get(f'{API_ENDPOINT}/users/@me', headers=headers)
+        r = requests.get(f'{API_ENDPOINT}/users/@me', headers=headers, timeout=REQUEST_TIMEOUT)
         r.raise_for_status()
 
         return User(**r.json())
@@ -202,7 +202,7 @@ class OAuth2Client:
         headers = {
             'Content-Type': 'application/x-www-form-urlencoded'
         }
-        r = requests.post(TOKEN_ENDPOINT, data=payload, headers=headers)
+        r = requests.post(TOKEN_ENDPOINT, data=payload, headers=headers, timeout=REQUEST_TIMEOUT)
         r.raise_for_status()
 
         return OAuth2Token(self, **r.json())

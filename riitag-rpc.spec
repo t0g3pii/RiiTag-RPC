@@ -1,4 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
+import sys
 
 
 a = Analysis(
@@ -7,6 +8,7 @@ a = Analysis(
     datas=[
         ('config.json', './'),
         ('banner.txt', './'),
+        ('icon.ico', './'),
     ],
     hiddenimports=[],
     hookspath=[],
@@ -33,5 +35,7 @@ exe = EXE(
     upx=True,
     upx_exclude=[],
     runtime_tmpdir=None,
-    console=True,
+    # The app opens the console itself, see riitag/console.py
+    console=sys.platform != 'win32',
+    icon='icon.ico' if sys.platform == 'win32' else None,
 )

@@ -9,6 +9,7 @@ from .exceptions import RiitagNotFoundError
 
 RIITAG_ENDPOINT = 'https://riitag.t0g3pii.de/{}/json'
 HEADERS = {'User-Agent': 'RiiTag-RPC WatchThread v2'}
+REQUEST_TIMEOUT = 15
 
 
 class RiitagGame:
@@ -173,7 +174,7 @@ class User:
         url = RIITAG_ENDPOINT.format(self.id)
 
         try:
-            r = requests.get(url, headers=HEADERS)
+            r = requests.get(url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
             r.raise_for_status()
         except requests.exceptions.RequestException:
             self.riitag = None
