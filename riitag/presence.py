@@ -36,7 +36,7 @@ def format_presence(riitag_info: RiitagInfo):
 
     start_timestamp = calendar.timegm(last_played.time.utctimetuple())
 
-    title = resolver.resolve(last_played.console, last_played.game_id)
+    title = resolver.resolve(last_played)
 
     # Show the game instead of "RiiTag" in the member list,
     # but don't show "Playing Unknown" if we don't know its name.
@@ -47,12 +47,12 @@ def format_presence(riitag_info: RiitagInfo):
 
     return {
         'status_display_type': status_display_type,
-        'details': title.name,
+        'details': title.name[:128],  # limit of Discord
         'state': f'Playing on {title.console_name}',
         'start': start_timestamp,
 
         'large_image': title.get_cover_url(),
-        'large_text': title.name,
+        'large_text': title.name[:128],
 
         'small_image': 'logo',
         'small_text': 'riitag.t0g3pii.de',
