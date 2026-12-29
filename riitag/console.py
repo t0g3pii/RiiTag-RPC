@@ -45,6 +45,31 @@ def ensure_console():
     sys.stderr = sys.__stderr__ = open('CONOUT$', 'w', encoding='utf-8')
 
 
+def allow_show():
+    """Lets the running instance bring its window to the front."""
+    if sys.platform == 'win32':
+        import ctypes
+        ctypes.windll.user32.AllowSetForegroundWindow(-1)  # any process
+
+
+def show():
+    """Brings the window to the front (only possible on Windows)."""
+    if sys.platform != 'win32':
+        return
+
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    get_window = ctypes.windll.kernel32.GetConsoleWindow
+    get_window.restype = wintypes.HWND
+
+    window = wintypes.HWND(get_window())
+    if user32.IsIconic(window):
+        user32.ShowWindow(window, 9)  # SW_RESTORE
+    user32.SetForegroundWindow(window)
+
+
 def on_close(callback):
     """Calls the callback when the user closes the window (not on a normal exit)."""
     global _close_handler

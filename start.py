@@ -146,6 +146,10 @@ class RiiTagApplication(Application):
 
         self.oauth_client.start_server(CONFIG.get('port', 4000))
 
+    def skip_splash(self):
+        if isinstance(self._current_menu, menus.SplashScreen):
+            self._current_menu.skip()
+
     def _get_layout(self):
         menu_layout = self._current_menu.get_layout()
         if self._current_menu.is_framed:
@@ -233,7 +237,7 @@ def main():
         return
 
     application = RiiTagApplication()
-    server = instance.InstanceServer('window')
+    server = instance.InstanceServer('window', on_show=console.show)
     server.start()
     autostart.update_path()
 
@@ -244,7 +248,7 @@ def main():
 
     console.on_close(on_window_close)
     try:
-        application.run()
+        application.run(pre_run=application.skip_splash if launch.skip_splash else None)
     finally:
         server.close()
 

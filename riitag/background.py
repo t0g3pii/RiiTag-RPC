@@ -5,6 +5,7 @@ import logging.handlers
 import signal
 import sys
 import threading
+import time
 
 import requests
 
@@ -16,6 +17,7 @@ from .util import get_cache, open_url, resource_path, spawn
 log = logging.getLogger('riitag')
 
 RETRY_AFTER = 30
+OPEN_COOLDOWN = 10
 
 
 class BackgroundApp:
@@ -28,6 +30,7 @@ class BackgroundApp:
         self._status = 'Starting...'
         self._stopped = threading.Event()
         self._icon = None
+        self._opened_at = None
         self._server = instance.InstanceServer('background', on_quit=self.stop)
 
     def run(self):
@@ -100,8 +103,13 @@ class BackgroundApp:
             self._icon.title = f'RiiTag-RPC - {status}'[:127]  # limit of Windows
             self._icon.update_menu()
 
-    @staticmethod
-    def _open_window():
+    def _open_window(self):
+        # A double click arrives as two clicks
+        now = time.monotonic()
+        if self._opened_at is not None and now - self._opened_at < OPEN_COOLDOWN:
+            return
+        self._opened_at = now
+
         # The new window will tell us to quit
         spawn('--window')
 

@@ -19,9 +19,9 @@ class InstanceServer:
     they come from the same user (and not e.g. from a website).
     """
 
-    def __init__(self, kind, on_quit=None):
+    def __init__(self, kind, on_quit=None, on_show=None):
         self.kind = kind
-        self._on_quit = on_quit
+        self._commands = {'quit': on_quit, 'show': on_show}
         self._secret = secrets.token_hex(16)
 
         self._socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -63,8 +63,8 @@ class InstanceServer:
                 except (OSError, ValueError, TypeError):
                     continue
 
-            if command == 'quit' and self._on_quit:
-                self._on_quit()
+            if callback := self._commands.get(command):
+                callback()
 
 
 def _read_instance():

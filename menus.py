@@ -201,6 +201,9 @@ class SplashScreen(Menu):
 
         self.exec_after(5, self._new_connect)
 
+    def skip(self):
+        self.exec_after(0, self._new_connect)
+
     def get_kb(self):
         kb = KeyBindings()
 
