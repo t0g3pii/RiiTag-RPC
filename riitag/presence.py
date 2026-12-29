@@ -1,5 +1,5 @@
+import asyncio
 import calendar
-import errno
 import sys
 
 import pypresence
@@ -13,16 +13,19 @@ _original_test_ipc_path = pypresence.utils.test_ipc_path
 
 
 def _test_ipc_path(path):
-    """Replaces the check of pypresence 4.6, which crashes if the pipe is busy.
+    """Replaces the check of pypresence 4.6, which often crashes on Windows.
 
-    On Windows, pypresence opens Discord's pipe twice in a row, so the second
-    attempt often fails with "Invalid argument" (= pipe is busy). This means
-    that Discord is running, connecting to the pipe waits until it is free.
+    pypresence opens Discord's pipe right after it has checked that it exists.
+    At this point the pipe is often still busy ("Invalid argument"). Pipes only
+    exist while Discord is running, so there is no need to open it on Windows.
     """
+    if sys.platform == 'win32':
+        return True
+
     try:
         return _original_test_ipc_path(path)
-    except OSError as error:
-        return sys.platform == 'win32' and error.errno == errno.EINVAL
+    except OSError:
+        return False
 
 
 pypresence.utils.test_ipc_path = _test_ipc_path
@@ -62,9 +65,18 @@ def format_presence(riitag_info: RiitagInfo):
     }
 
 
+class Presence(pypresence.Presence):
+    async def handshake(self):
+        # Discord sometimes doesn't answer, pypresence would wait forever
+        try:
+            await asyncio.wait_for(super().handshake(), self.connection_timeout)
+        except asyncio.TimeoutError:
+            raise pypresence.ConnectionTimeout
+
+
 class RPCHandler:
     def __init__(self, client_id, on_error=None):
-        self._presence = pypresence.Presence(
+        self._presence = Presence(
             client_id=client_id,
             response_timeout=5,
             connection_timeout=5,
@@ -91,6 +103,9 @@ class RPCHandler:
             self._presence.connect()
         except (OSError, pypresence.PyPresenceException):
             self._is_connected = False
+            if self._presence.sock_writer:
+                self._presence.sock_writer.close()
+                self._presence.sock_writer = None
             return False
         else:
             self._is_connected = True

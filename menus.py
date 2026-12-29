@@ -229,19 +229,15 @@ class SplashScreen(Menu):
         new_loop = asyncio.new_event_loop()
         asyncio.set_event_loop(new_loop)
 
-        self._connect_attempt += 1
-
-        self.app.rpc_handler.connect()
-
-        if not self.app.rpc_handler.is_connected:
+        while not self.app.rpc_handler.connect():
+            self._connect_attempt += 1
             self.status_str = f'Trying to connect... ({self._connect_attempt})\n' \
                               f'Please make sure your Discord client is running.'
             self.update()
 
             time.sleep(4)
-            self._connect_presence()
-        else:
-            self._login()
+
+        self._login()
 
     def _login(self):
         if self.is_token_cached:
