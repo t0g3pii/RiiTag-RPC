@@ -1,47 +1,42 @@
-"""Decides whether the app starts with a window or in the background."""
+"""Decides what this process is: the app itself or just a window for it."""
 import os
 import sys
 
 from . import instance
-from .console import allow_show, ensure_console
+from .console import allow_show
 from .preferences import Preferences
 from .util import get_cache, is_bundled, spawn
 
-# The user already waited once when the app is just reopened
-skip_splash = False
 
-
-def is_background():
-    """Prepares the start, returns True if the app should run in the background."""
-    if '--background' in sys.argv:
-        return True
-
+def prepare():
+    """Only returns if this process should run the app itself."""
     if '--quit' in sys.argv:
-        instance.stop_background()
+        instance.request('quit')
         sys.exit(0)
 
+    if '--background' in sys.argv or '--server' in sys.argv:
+        if instance.request('ping'):  # already running
+            sys.exit(0)
+        return
+
     allow_show()
-    if instance.send('show') == 'window':
+    state = instance.request('show')
+    if state == 'window':
         print('RiiTag-RPC is already open.')
         sys.exit(0)
 
-    # Opening the app a second time always shows the window
-    was_running = instance.stop_background()
-
-    if not was_running and '--window' not in sys.argv and _starts_in_background():
+    if not state and '--window' not in sys.argv and _starts_in_background():
         if sys.platform == 'win32' and is_bundled():
-            return True
+            sys.argv.append('--background')
+            return
 
         spawn('--background')
-        print('RiiTag-RPC is now running in the background.\n'
-              'Start it again to open it.')
+        print('RiiTag-RPC is now running in the background.\nStart it again to open it.')
         sys.exit(0)
 
-    global skip_splash
-    skip_splash = was_running or '--window' in sys.argv
-
-    ensure_console()
-    return False
+    from . import window
+    window.run()
+    sys.exit(0)
 
 
 def _starts_in_background():

@@ -1,9 +1,5 @@
 """Handles the console window of the app."""
-import os
-import signal
 import sys
-
-_close_handler = None  # must not be garbage collected
 
 
 def ensure_console():
@@ -70,28 +66,11 @@ def show():
     user32.SetForegroundWindow(window)
 
 
-def on_close(callback):
-    """Calls the callback when the user closes the window (not on a normal exit)."""
-    global _close_handler
 
-    if sys.platform != 'win32':
-        def handle_hangup(*_):
-            callback()
-            os._exit(0)
-
-        signal.signal(signal.SIGHUP, handle_hangup)
-        return
-
-    import ctypes
-    from ctypes import wintypes
-
-    ctrl_close_event = 2
-
-    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.DWORD)
-    def handle_event(event):
-        if event == ctrl_close_event:
-            callback()
-        return False  # let Windows end the process
-
-    _close_handler = handle_event
-    ctypes.windll.kernel32.SetConsoleCtrlHandler(handle_event, True)
+def enable_escape_codes():
+    if sys.platform == 'win32':
+        import ctypes
+        kernel32 = ctypes.windll.kernel32
+        kernel32.GetStdHandle.restype = ctypes.c_void_p
+        # ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING
+        kernel32.SetConsoleMode(ctypes.c_void_p(kernel32.GetStdHandle(-11)), 0x0001 | 0x0004)

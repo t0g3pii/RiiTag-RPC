@@ -19,6 +19,7 @@ from prompt_toolkit.key_binding.bindings.focus import focus_next, focus_previous
 from prompt_toolkit.layout.containers import HSplit, VSplit, Window, WindowAlign
 from prompt_toolkit.layout.controls import FormattedTextControl
 from prompt_toolkit.widgets import Button, Box, Label, Frame
+from pypresence import PyPresenceException
 from sentry_sdk import set_tag
 
 from riitag import autostart, oauth2, user, watcher
@@ -218,20 +219,6 @@ class SplashScreen(Menu):
     def is_token_cached(self):
         return os.path.isfile(get_cache('token.json'))
 
-    def _refresh_token(self, token):
-        try:
-            token.refresh()
-            token.save(get_cache('token.json'))
-
-            self.app.token = token
-            self.app.user = token.get_user()
-        except requests.HTTPError:  # token revoked, modified?
-            self.app.set_menu(SetupMenu)
-
-            return
-
-        self.app.set_menu(MainMenu)
-
     def _new_connect(self):
         if self._is_connecting:
             return
@@ -247,6 +234,7 @@ class SplashScreen(Menu):
             self._connect_attempt += 1
             self.status_str = f'Trying to connect... ({self._connect_attempt})\n' \
                               f'Please make sure your Discord client is running.'
+            self.app.set_status('Waiting for Discord...')
             self.update()
 
             time.sleep(4)
@@ -254,31 +242,42 @@ class SplashScreen(Menu):
         self._login()
 
     def _login(self):
-        if self.is_token_cached:
-            with open(get_cache('token.json'), 'r') as file:
-                token_data = json.load(file)
+        if not self.is_token_cached:
+            self.app.set_menu(SetupMenu)
+            return
+
+        while True:
             try:
-                token = oauth2.OAuth2Token(self.app.oauth_client, **token_data)
+                with open(get_cache('token.json'), 'r') as file:
+                    token = oauth2.OAuth2Token(self.app.oauth_client, **json.load(file))
+
                 if token.needs_refresh:
                     self.status_str = 'Refreshing Discord connection...'
                     self.update()
 
-                    self.exec_after(0.5, lambda: self._refresh_token(token))
+                    token.refresh()
+                    token.save(get_cache('token.json'))
 
-                else:
-                    self.app.token = token
-                    try:
-                        self.app.user = token.get_user()
-                    except requests.HTTPError:  # generic error
-                        self.app.set_menu(SetupMenu)
-
-                        return
-
-                    self.app.set_menu(MainMenu)
-            except KeyError:  # invalid token in cache?
+                discord_user = token.get_user()
+                break
+            except requests.HTTPError as error:
+                if error.response.status_code in (400, 401, 403):  # token revoked, modified?
+                    self.app.set_menu(SetupMenu)
+                    return
+            except requests.RequestException:  # e.g. no internet right after the system has started
+                pass
+            except (KeyError, TypeError, ValueError):  # invalid token in cache?
                 self.app.set_menu(SetupMenu)
-        else:
-            self.app.set_menu(SetupMenu)
+                return
+
+            self.status_str = 'Couldn\'t reach Discord. Trying again...'
+            self.app.set_status('No internet connection')
+            self.update()
+            time.sleep(10)
+
+        self.app.token = token
+        self.app.user = discord_user
+        self.app.set_menu(MainMenu)
 
 
 # noinspection PyMethodMayBeStatic
@@ -628,8 +627,7 @@ class MainMenu(Menu):
             return False
 
     def _run_in_background(self):
-        self.app.continue_in_background = True
-        self.quit_app()
+        self.app.hide_window()
 
     def _set_state(self, state):
         self.right_panel_state = state
@@ -648,7 +646,11 @@ class MainMenu(Menu):
         self.riitag_info = riitag
 
         try:
-            self.app.rpc_handler.show_riitag(riitag)
+            title = self.app.rpc_handler.show_riitag(riitag)
+            self.app.set_status(title.name if title else 'No game')
+        except PyPresenceException:
+            self.app.set_status('Discord is not running')
+            raise
         finally:
             self.update()  # also shows if Discord was closed
 
@@ -664,6 +666,9 @@ class MainMenu(Menu):
             )
 
     def _start_thread(self):
+        if self.app.riitag_watcher:  # coming back from the debug menu
+            self.app.riitag_watcher.stop()
+
         self.app.riitag_watcher = watcher.RiitagWatcher(
             preferences=self.app.preferences,
             user=self.app.user,

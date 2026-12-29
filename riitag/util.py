@@ -69,7 +69,7 @@ def get_launch_command(*args):
         return [sys.executable, *args]
 
     python = sys.executable
-    if sys.platform == 'win32' and '--background' in args:
+    if sys.platform == 'win32' and '--window' not in args:
         # python.exe would open a console window
         pythonw = os.path.join(os.path.dirname(python), 'pythonw.exe')
         if os.path.isfile(pythonw):
@@ -91,14 +91,14 @@ def spawn(*args):
 
     options = {}
     if sys.platform == 'win32':
-        if '--background' in args:
-            options['creationflags'] = subprocess.DETACHED_PROCESS
-        else:
-            options['creationflags'] = subprocess.CREATE_NEW_CONSOLE
+        # Only windows get a console
+        options['creationflags'] = (
+            subprocess.CREATE_NEW_CONSOLE if '--window' in args else subprocess.DETACHED_PROCESS
+        )
     else:
         options['start_new_session'] = True
 
-    subprocess.Popen(
+    return subprocess.Popen(
         get_launch_command(*args), env=env, cwd=os.path.expanduser('~'), close_fds=True,
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **options
     )

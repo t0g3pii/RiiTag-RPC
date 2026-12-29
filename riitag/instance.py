@@ -1,10 +1,14 @@
-"""Lets a newly started RiiTag-RPC talk to one that is already running."""
+"""Lets the windows talk to the one process that runs RiiTag-RPC.
+
+The connection only accepts programs on this computer, and the secret makes
+sure that they belong to the same user (and are not e.g. a website).
+Every message is a line of JSON.
+"""
 import json
 import os
 import secrets
 import socket
 import threading
-import time
 
 from .util import get_cache
 
@@ -13,15 +17,12 @@ TIMEOUT = 2
 
 
 class InstanceServer:
-    """Announces this instance and listens for commands of other instances.
-
-    Only accepts connections from this computer. The secret makes sure that
-    they come from the same user (and not e.g. from a website).
-    """
-
-    def __init__(self, kind, on_quit=None, on_show=None):
-        self.kind = kind
-        self._commands = {'quit': on_quit, 'show': on_show}
+    def __init__(self, on_command):
+        """
+        :param on_command: is called with the connection and the first message.
+            Returns True if it keeps the connection.
+        """
+        self._on_command = on_command
         self._secret = secrets.token_hex(16)
 
         self._socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -52,19 +53,25 @@ class InstanceServer:
             except OSError:  # closed
                 return
 
-            with connection:
-                try:
-                    connection.settimeout(TIMEOUT)
-                    secret, _, command = connection.recv(256).decode().partition(' ')
-                    if not secrets.compare_digest(secret, self._secret):
-                        continue
+            threading.Thread(target=self._handle, args=(connection,), daemon=True).start()
 
-                    connection.sendall(self.kind.encode())
-                except (OSError, ValueError, TypeError):
-                    continue
+    def _handle(self, connection):
+        keep = False
+        try:
+            connection.settimeout(TIMEOUT)
+            message = json.loads(connection.makefile('rb', buffering=0).readline(4096))
+            if secrets.compare_digest(message['secret'], self._secret):
+                connection.settimeout(None)
+                keep = self._on_command(connection, message)
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
+        finally:
+            if not keep:
+                connection.close()
 
-            if callback := self._commands.get(command):
-                callback()
+
+def send_message(connection, **message):
+    connection.sendall(json.dumps(message).encode() + b'\n')
 
 
 def _read_instance():
@@ -75,32 +82,34 @@ def _read_instance():
         return None
 
 
-def send(command):
+def connect(command, **data):
     """Sends a command to the running instance.
 
-    :return: 'window' or 'background', None if there is no running instance.
+    :return: the connection, None if there is no running instance.
     """
     instance = _read_instance()
     if not instance:
         return None
 
     try:
-        with socket.create_connection(('127.0.0.1', instance['port']), timeout=TIMEOUT) as connection:
-            connection.sendall(f'{instance["secret"]} {command}'.encode())
-            return connection.recv(256).decode() or None
-    except (OSError, ValueError, KeyError):
+        connection = socket.create_connection(('127.0.0.1', instance['port']), timeout=TIMEOUT)
+        send_message(connection, secret=instance['secret'], command=command, **data)
+        return connection
+    except (OSError, KeyError, TypeError):
         return None
 
 
-def stop_background():
-    """Stops the instance in the background, if there is one."""
-    if send('ping') != 'background':
-        return False
+def request(command):
+    """Sends a command to the running instance.
 
-    send('quit')
-    for _ in range(50):
-        if send('ping') != 'background':
-            break
-        time.sleep(0.1)
+    :return: 'window' or 'background', None if there is no running instance.
+    """
+    connection = connect(command)
+    if not connection:
+        return None
 
-    return True
+    with connection:
+        try:
+            return json.loads(connection.makefile('rb').readline())['state']
+        except (OSError, ValueError, KeyError):
+            return None
