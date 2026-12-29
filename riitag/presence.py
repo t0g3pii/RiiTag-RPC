@@ -1,11 +1,32 @@
 import calendar
+import errno
+import sys
 
 import pypresence
+import pypresence.utils
 from pypresence.types import StatusDisplayType
 
 from .user import RiitagInfo, RiitagTitleResolver
 
 resolver = RiitagTitleResolver()
+
+_original_test_ipc_path = pypresence.utils.test_ipc_path
+
+
+def _test_ipc_path(path):
+    """Replaces the check of pypresence 4.6, which crashes if the pipe is busy.
+
+    On Windows, pypresence opens Discord's pipe twice in a row, so the second
+    attempt often fails with "Invalid argument" (= pipe is busy). This means
+    that Discord is running, connecting to the pipe waits until it is free.
+    """
+    try:
+        return _original_test_ipc_path(path)
+    except OSError as error:
+        return sys.platform == 'win32' and error.errno == errno.EINVAL
+
+
+pypresence.utils.test_ipc_path = _test_ipc_path
 
 
 def format_presence(riitag_info: RiitagInfo):
@@ -69,7 +90,7 @@ class RPCHandler:
     def connect(self):
         try:
             self._presence.connect()
-        except (ConnectionRefusedError, pypresence.PyPresenceException):
+        except (OSError, pypresence.PyPresenceException):
             self._is_connected = False
             return False
         else:
