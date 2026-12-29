@@ -1,6 +1,8 @@
 charset_normalizer~=3.5.2
 requests~=2.34.2
-prompt_toolkit~=3.0.53
+# 3.0.49+ can freeze on Windows until a key is pressed
+prompt_toolkit==3.0.48; sys_platform == "win32"
+prompt_toolkit~=3.0.53; sys_platform != "win32"
 pypresence~=4.6.2
 nest_asyncio~=1.6.0
 sentry_sdk~=2.73.0
