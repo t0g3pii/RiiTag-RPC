@@ -22,7 +22,7 @@ from prompt_toolkit.widgets import Button, Box, Label, Frame
 from sentry_sdk import configure_scope
 
 from riitag import oauth2, user, watcher, presence
-from riitag.util import get_cache, get_cache_dir
+from riitag.util import get_cache, get_cache_dir, open_url
 
 
 # Get resource when frozen with PyInstaller
@@ -327,7 +327,7 @@ class SetupMenu(Menu):
     def _get_token(self):
         auth_url = self.app.oauth_client.auth_url
         try:
-            webbrowser.open(auth_url)
+            open_url(auth_url)
             self.waiting_layout.children.append(
                 Window(FormattedTextControl(HTML(
                     'Looks like that worked. Sweet!\n'
@@ -609,7 +609,7 @@ class MainMenu(Menu):
         client_id = self.app.user.id
         tag_url = f"https://riitag.t0g3pii.de/{client_id}"
         try:
-            webbrowser.open(tag_url)
+            open_url(tag_url)
         except webbrowser.Error:
             self.app.show_message(
                 'Title',

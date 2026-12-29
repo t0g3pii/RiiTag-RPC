@@ -1,5 +1,7 @@
 import os
 import platform
+import sys
+import webbrowser
 
 CACHE_DIR_NAME = 'riitag-rpc'
 
@@ -24,3 +26,26 @@ def get_cache_dir():
 
 def get_cache(filename):
     return os.path.join(get_cache_dir(), filename)
+
+
+def open_url(url):
+    """Opens a URL in the default browser.
+
+    The Linux binary points LD_LIBRARY_PATH to its bundled libraries. System
+    programs like xdg-open must not inherit that, or they fail to start if
+    they need newer versions of these libraries (e.g. OpenSSL on Fedora).
+    """
+    if not (platform.system() == 'Linux' and hasattr(sys, '_MEIPASS')):
+        return webbrowser.open(url)
+
+    bundled_path = os.environ.pop('LD_LIBRARY_PATH', None)
+    original_path = os.environ.get('LD_LIBRARY_PATH_ORIG')  # set by PyInstaller
+    if original_path is not None:
+        os.environ['LD_LIBRARY_PATH'] = original_path
+
+    try:
+        return webbrowser.open(url)
+    finally:
+        os.environ.pop('LD_LIBRARY_PATH', None)
+        if bundled_path is not None:
+            os.environ['LD_LIBRARY_PATH'] = bundled_path
