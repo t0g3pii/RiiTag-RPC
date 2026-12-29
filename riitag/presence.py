@@ -4,7 +4,6 @@ import sys
 
 import pypresence
 import pypresence.utils
-from pypresence.types import StatusDisplayType
 
 from .user import RiitagInfo, RiitagTitleResolver
 
@@ -38,17 +37,17 @@ def format_presence(riitag_info: RiitagInfo):
 
     title = resolver.resolve(last_played)
 
-    # Show the game instead of "RiiTag" in the member list,
-    # but don't show "Playing Unknown" if we don't know its name.
-    if title.name == resolver.UNKNOWN_TITLE:
-        status_display_type = StatusDisplayType.NAME
-    else:
-        status_display_type = StatusDisplayType.DETAILS
+    # Use the game as the name of the activity, so that Discord shows it
+    # everywhere, even while streaming ("Streaming RiiTag" otherwise).
+    # Without a name, Discord falls back to "RiiTag".
+    name = None
+    if title.name != resolver.UNKNOWN_TITLE:
+        name = title.name[:128]  # limit of Discord
 
     return {
-        'status_display_type': status_display_type,
-        'details': title.name[:128],  # limit of Discord
-        'state': f'Playing on {title.console_name}',
+        'name': name,
+        'details': f'Playing on {title.console_name}',
+        'state': 'via RiiTag',
         'start': start_timestamp,
 
         'large_image': title.get_cover_url(),
